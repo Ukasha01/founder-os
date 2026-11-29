@@ -7,17 +7,18 @@ import { TOOLS, isRead, isToolName, routeTools } from "../../src/lib/ai/tools.ts
 const TZ = "Asia/Karachi";
 const rule = { id: "r1", title: "Push-ups and plank", at_time: "23:45:00", weekdays: null };
 
-test("daily rule owes today's and tomorrow's reminder, with stable keys", () => {
+test("daily rule owes the next week of reminders, with stable keys", () => {
   const now = new Date("2026-11-28T10:00:00Z");   // 15:00 Karachi
   const o = dailyOccurrences([rule], now, TZ);
-  assert.deepEqual(o.map((x) => x.key), ["custom:daily:r1:2026-11-28", "custom:daily:r1:2026-11-29"]);
+  assert.equal(o.length, 7);
+  assert.deepEqual(o.slice(0, 2).map((x) => x.key), ["custom:daily:r1:2026-11-28", "custom:daily:r1:2026-11-29"]);
   assert.equal(o[0].at.toISOString(), "2026-11-28T18:45:00.000Z");   // 23:45 Karachi
   assert.deepEqual(dailyOccurrences([rule], now, TZ).map((x) => x.key), o.map((x) => x.key));   // planning twice yields the same keys
 });
 
 test("daily rule: a time already past is skipped (with five minutes of grace)", () => {
   const late = new Date("2026-11-28T19:00:00Z");   // 00:00 Karachi on the 29th: the 28th's 23:45 is 15 min old
-  assert.deepEqual(dailyOccurrences([rule], late, TZ).map((x) => x.date), ["2026-11-29", "2026-11-30"]);
+  assert.deepEqual(dailyOccurrences([rule], late, TZ).map((x) => x.date).slice(0, 2), ["2026-11-29", "2026-11-30"]);
   const justMissed = new Date("2026-11-28T18:48:00Z");   // 3 minutes after 23:45
   assert.equal(dailyOccurrences([rule], justMissed, TZ)[0].date, "2026-11-28");
 });
@@ -25,7 +26,7 @@ test("daily rule: a time already past is skipped (with five minutes of grace)", 
 test("daily rule: weekdays filter (0 = Sunday)", () => {
   const now = new Date("2026-11-28T10:00:00Z");   // Saturday
   const monWed = { ...rule, weekdays: [1, 3] };
-  assert.deepEqual(dailyOccurrences([monWed], now, TZ), []);   // Sat and Sun are not Mon/Wed
+  assert.deepEqual(dailyOccurrences([monWed], now, TZ).map((x) => x.date), ["2026-11-30", "2026-12-02"]);   // Mon and Wed within the week
   const satOnly = { ...rule, weekdays: [6] };
   assert.deepEqual(dailyOccurrences([satOnly], now, TZ).map((x) => x.date), ["2026-11-28"]);
 });
