@@ -6,6 +6,7 @@ import { runRead, validateWrite, executeWrite, type Ctx } from "./registry";
 import { addDays, dateInTz, rangeUtc, timeInTz } from "../time";
 import { classifyDecision } from "../voice-commands";
 import { composeReply, localize } from "./reply";
+import { pickRole } from "./roles";
 import { detectLang, isEcho, languageDirective } from "./lang";
 
 // One assistant turn, shared by the typed form (redirect-based server action) and the live voice endpoint (JSON).
@@ -141,7 +142,9 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   const wsName = new Map(c.workspaces.map((w) => [w.id, w.name]));
   const hm = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: c.tz });
   const schedule = [...(events ?? []).map((e) => `${e.all_day ? "all day" : hm.format(new Date(e.start_at))} ${e.title}`), ...(meets ?? []).map((m) => `${hm.format(new Date(m.starts_at))} meeting: ${m.title}`)].join("; ");
-  const context = `${languageDirective(lang)}\nTODAY: ${c.today}, NOW: ${timeInTz(new Date(), c.tz)} (${c.tz}); tomorrow is ${addDays(c.today, 1)}\nINPUT MODE: ${voice ? "voice (spoken; your reply will be read aloud, so keep it short and conversational)" : "typed"}\nWORKSPACES: ${c.workspaces.map((w) => w.name).join(", ")}\nTODAY'S SCHEDULE: ${schedule || "nothing scheduled"}\n` +
+  // past is newest first and starts with this very message, so the earlier context is what follows it.
+  const role = pickRole(message, (past ?? []).slice(1, 5).map((m) => (m.content as string | null) ?? ""));
+  const context = `${languageDirective(lang)}\n${role.directive}\nTODAY: ${c.today}, NOW: ${timeInTz(new Date(), c.tz)} (${c.tz}); tomorrow is ${addDays(c.today, 1)}\nINPUT MODE: ${voice ? "voice (spoken; your reply will be read aloud, so keep it short and conversational)" : "typed"}\nWORKSPACES: ${c.workspaces.map((w) => w.name).join(", ")}\nTODAY'S SCHEDULE: ${schedule || "nothing scheduled"}\n` +
     `INBOX (${inbox?.length ?? 0} unsorted; id | text): ${(inbox ?? []).map((x) => `${x.id} | ${x.raw_text}`).join(" || ") || "empty"}\n` +
     `${progress}${notes}SOME OPEN TASKS (id | title | workspace | priority | deadline; use list_tasks for more):\n` +
     ((tasks ?? []).map((t) => `${t.id} | ${t.title} | ${wsName.get(t.workspace_id)} | ${t.priority} | ${t.current_deadline ?? "none"}`).join("\n") || "(none)");
@@ -215,8 +218,10 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   }
   if (failure) await supabase.from("ai_messages").insert({ conversation_id: conversationId, role: "system", content: failure });
   // When changes were proposed or made, the reply is built from what really happened, not from the model's wording.
-  const reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
-  if (aMsg && proposals.length) await supabase.from("ai_messages").update({ content: reply }).eq("id", aMsg.id);
+  let reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
+  // A plain typed answer from a specialist says who is answering (a task or a confirmation does not need a label).
+  if (!voice && role.id !== "planner" && !proposals.length && finalText && !failure) reply = `**${role.label}**\n${reply}`;
+  if (aMsg && (proposals.length || reply !== finalText)) await supabase.from("ai_messages").update({ content: reply }).eq("id", aMsg.id);
   const timing = { llmMs, rounds, model, totalMs: Date.now() - t0 };
   console.log(`[timing] turn llm=${llmMs}ms rounds=${rounds} model=${model || "none"} total=${timing.totalMs}ms`);
   return { ok: true, reply, pending, executed, refused, warning: failure ?? undefined, timing };

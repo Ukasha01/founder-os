@@ -26,3 +26,14 @@ test("note tools exist and are always offered", async () => {
   assert.ok("remember_note" in TOOLS && "forget_note" in TOOLS);
   assert.ok(routeTools("hello").includes("remember_note"));
 });
+
+import { pickRole } from "../../src/lib/ai/roles.ts";
+test("the right team member is picked from the topic", () => {
+  assert.equal(pickRole("I did 35 push-ups and my weight is 53.5").id, "fitness");
+  assert.equal(pickRole("Fajr aur zuhr habit add karo").id, "deen");
+  assert.equal(pickRole("what should I do about Wapsi merchants this week").id, "wapsi");
+  assert.equal(pickRole("search the internet for cheapest laptops").id, "researcher");
+  assert.equal(pickRole("add a task to call Ali tomorrow").id, "planner");
+  assert.equal(pickRole("ok", ["let's plan your plank and push-ups", "sure"]).id, "fitness");   // a bare "ok" keeps the topic
+  assert.equal(pickRole("add a task to call Ali tomorrow", ["push-ups"]).id, "planner");        // a clear new topic wins
+});
