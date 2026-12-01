@@ -1,6 +1,6 @@
 // What the assistant says about changes comes from what the app actually did or is about to do (the previews),
 // not from the model's wording. That keeps replies truthful and consistent, and removes English leftovers.
-// Replies are plain text (the app does not render Markdown), so stray *, ** and # would be shown, and read aloud as symbols.
+// Typed replies are shown with light formatting (components/rich-text); for speech the symbols are stripped, so * and # are never read aloud.
 export const stripMarkdown = (t: string) => t.replace(/```[\s\S]*?```/g, " ").replace(/\*\*|__|`/g, "").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[*•]\s+/gm, "- ").replace(/\*(?=\S)([^*\n]+)\*/g, "$1").replace(/\s\*\s+(?=\S)/g, "\n- ").replace(/[ \t]+\n/g, "\n").trim();
 export const isUrdu = (t: string) => /[؀-ۿ]/.test(t);
 
@@ -30,7 +30,7 @@ export function localize(name: string, input: Record<string, unknown> | undefine
   return "ایک تبدیلی";
 }
 
-export type ReplyInput = { urdu: boolean; modelText: string; done: string[]; waiting: string[]; errors: string[]; skipped?: number; dropped?: number; heard?: string };
+export type ReplyInput = { urdu: boolean; modelText: string; done: string[]; waiting: string[]; errors: string[]; skipped?: number; dropped?: number; heard?: string; plain?: boolean };
 
 export function composeReply(o: ReplyInput): string {
   const { urdu } = o;
@@ -43,13 +43,13 @@ export function composeReply(o: ReplyInput): string {
   if (o.dropped && o.dropped > 0) parts.push(urdu ? `${o.dropped} مزید کام چھوڑ دیے گئے، دوبارہ کہیں۔` : `${o.dropped} more were left out; ask again for those.`);
   if (o.skipped) parts.push(urdu ? "ٹھیک ہے، چھوڑ دیا۔" : "Okay, skipped.");
   if (parts.length) return parts.join(" ");
-  return stripMarkdown(o.modelText);   // a plain answer or a question: the model's own words
+  return o.plain ? stripMarkdown(o.modelText) : o.modelText.trim();   // a plain answer or a question: the model's own words (shown with light formatting; stripped for speech)
 }
 
 // Long answers (lists of tasks) are shown in full but only the first sentences are read aloud, cut at a sentence end,
 // so the voice is short and never stops mid-word.
 export function forSpeech(text: string, max = 260): string {
-  const flat = text.replace(/\s*\n+\s*/g, ". ").replace(/\s+/g, " ").trim();
+  const flat = stripMarkdown(text).replace(/\s*\n+\s*/g, ". ").replace(/\s+/g, " ").trim();
   if (flat.length <= max) return flat;
   const cut = flat.slice(0, max);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("۔"), cut.lastIndexOf("? "), cut.lastIndexOf("! "), cut.lastIndexOf("؟"));

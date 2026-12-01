@@ -116,7 +116,7 @@ export async function geminiSearch(query: string): Promise<WebAnswer | { error: 
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: "Answer the question using Google Search. Be factual and brief (under 200 words). Say when sources disagree or the answer is uncertain. For Pakistan, prefer local sources and prices in PKR." }] },
+        systemInstruction: { parts: [{ text: "Answer the question using Google Search. Plain, simple English, short sentences, under 150 words. Give ONE typical value per item (for a price: a typical price and the unit), not wide ranges, and say that prices vary, once if needed. No marketing words. Say briefly when sources disagree. For Pakistan, prefer local sources and prices in PKR." }] },
         contents: [{ role: "user", parts: [{ text: query.slice(0, 500) }] }],
         tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 },
       }),

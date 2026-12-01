@@ -1,5 +1,6 @@
 "use client";
 
+import { RichText } from "@/components/rich-text";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,7 +156,7 @@ export function QuickAsk({ enabled }: { enabled: boolean }) {
 
             {phase === "thinking" && <p className="text-sm text-neutral-500" role="status">Thinking…</p>}
             {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-            {reply && <p dir="auto" className="whitespace-pre-wrap rounded-2xl border border-line bg-black/[.03] px-4 py-3 text-[15px]">{reply}</p>}
+            {reply && <RichText text={reply} className="rounded-2xl border border-line bg-black/[.03] px-4 py-3 text-[15px] leading-relaxed" />}
             {pending.length > 0 && (
               <ul className="flex flex-col gap-2">
                 {pending.map((p) => (

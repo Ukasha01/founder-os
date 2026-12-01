@@ -215,7 +215,7 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   }
   if (failure) await supabase.from("ai_messages").insert({ conversation_id: conversationId, role: "system", content: failure });
   // When changes were proposed or made, the reply is built from what really happened, not from the model's wording.
-  const reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined });
+  const reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
   if (aMsg && proposals.length) await supabase.from("ai_messages").update({ content: reply }).eq("id", aMsg.id);
   const timing = { llmMs, rounds, model, totalMs: Date.now() - t0 };
   console.log(`[timing] turn llm=${llmMs}ms rounds=${rounds} model=${model || "none"} total=${timing.totalMs}ms`);

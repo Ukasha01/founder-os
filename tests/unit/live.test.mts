@@ -240,7 +240,8 @@ test("Urdu turns prefer Gemini; English prefers the fast provider; explicit choi
 });
 test("markdown symbols are removed from replies", () => {
   assert.equal(stripMarkdown("* **Wapsi** میں: * Email Nazir"), "- Wapsi میں:\n- Email Nazir");
-  assert.equal(composeReply({ urdu: false, modelText: "**Done** `x`", done: [], waiting: [], errors: [] }), "Done x");
+  assert.equal(composeReply({ urdu: false, modelText: "**Done** `x`", done: [], waiting: [], errors: [], plain: true }), "Done x");
+  assert.equal(composeReply({ urdu: false, modelText: "**Eggs** win\n- cheap", done: [], waiting: [], errors: [] }), "**Eggs** win\n- cheap");   // typed replies keep their formatting
 });
 test("voice order: ElevenLabs first, Gemini next; Microsoft free voice only when switched on", () => {
   assert.deepEqual(ttsOrder({}), []);

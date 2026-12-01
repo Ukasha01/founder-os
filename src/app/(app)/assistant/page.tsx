@@ -1,3 +1,4 @@
+import { RichText } from "@/components/rich-text";
 import { createClient } from "@/lib/supabase/server";
 import { card, badge } from "@/lib/ui";
 import { SubmitButton } from "@/components/submit-button";
@@ -73,7 +74,9 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
             {m.role === "system" ? (
               <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{m.content}</p>
             ) : (
-              <p dir="auto" className={`whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[15px] ${m.role === "user" ? "bg-accent text-on-accent" : "border border-line bg-surface"}`}>{m.content}</p>
+              m.role === "user"
+                ? <p dir="auto" className="whitespace-pre-wrap rounded-2xl bg-accent px-4 py-2.5 text-[15px] text-on-accent">{m.content}</p>
+                : <RichText text={m.content ?? ""} className="rounded-2xl border border-line bg-surface px-4 py-3 text-[15px] leading-relaxed" />
             )}
             {byMsg.get(m.id)?.map((l) => {
               const st = STATUS[l.status] ?? STATUS.failed;

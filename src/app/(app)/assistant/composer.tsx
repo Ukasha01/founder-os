@@ -1,5 +1,6 @@
 "use client";
 
+import { stripMarkdown } from "@/lib/ai/reply";
 import { useEffect, useRef, useState } from "react";
 import { askAssistant } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
@@ -39,7 +40,7 @@ export function Composer({ enabled, lastReply }: { enabled: boolean; lastReply: 
     const key = `fos-spoken-${lastReply.id}`;
     if (store.get(key, "") === "1") return;
     store.set(key, "1");
-    const u = new SpeechSynthesisUtterance(lastReply.text.slice(0, 600));
+    const u = new SpeechSynthesisUtterance(stripMarkdown(lastReply.text).slice(0, 600));
     u.lang = lang; window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
   }, [speak, lastReply, lang]);
 
