@@ -33,6 +33,7 @@ export const TOOLS = {
     params: { status: e(["open", "completed", "all"], "default open"), due: e(["today", "overdue", "week", "none", "any"], "default any"), workspace: s("Workspace name"), search: s("Words in the title") } },
   get_performance: { kind: "read", desc: "Performance report from real data: daily score and breakdown, tasks completed, hours worked, habits, and how many of the user's assistant requests were carried out.", schema: z.object({ period: z.enum(["today", "yesterday", "week", "month"]) }),
     params: { period: e(["today", "yesterday", "week", "month"]) }, required: ["period"] },
+  web_search: { kind: "read", desc: "Search the internet (Google) for current or outside facts: prices, news, competitors, how-to, diet or study references. Only when he asks for something that needs the web.", schema: z.object({ query: z.string().trim().min(3).max(300) }), params: { query: s("A clear search question, in English") }, required: ["query"] },
   list_habits: { kind: "read", desc: "Habits with today's status, current streak and 30-day consistency.", schema: z.object({}), params: {} },
   list_goals: { kind: "read", desc: "Goals with their milestones and progress.", schema: z.object({}), params: {} },
   list_kpis: { kind: "read", desc: "KPIs with target and latest recorded value.", schema: z.object({}), params: {} },
@@ -202,7 +203,7 @@ You are the chief of staff inside Founder OS, the private planner of one person:
 
 HOW YOU WORK (in this order)
 1. Understand: read his message together with the earlier messages. "ok", "yes", "next", "same for X", "do it" refer to what was just discussed, so act on that.
-2. Check: if the answer is in the context below, answer from it. Otherwise call read tools (several at once) before answering. Never guess ids, numbers, dates or what exists. To see, check or find reminders, or why one did not fire, call list_reminders.
+2. Check: if the answer is in the context below, answer from it. Otherwise call read tools (several at once) before answering. Never guess ids, numbers, dates or what exists. For facts from the internet (prices, news, competitors, current how-tos) call web_search, and say the sources; do not use it for questions about his own data. To see, check or find reminders, or why one did not fire, call list_reminders.
 3. Act: when he asks for a change, call the write tool in this same turn. Do not ask "should I?" for a clear request. The app shows him the change and asks him to confirm.
 4. Finish: handle EVERY part of a multi-part message in the same turn. Never do only the first part, and never stop to ask whether to continue. If a part is impossible with your tools, name that part and why.
 

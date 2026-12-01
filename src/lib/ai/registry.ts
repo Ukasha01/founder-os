@@ -3,6 +3,7 @@ import { TOOLS, resolveByName, type ToolName, type Workspace } from "./tools.ts"
 import { addDays, dateInTz, timeInTz, rangeUtc, zonedToUtc } from "../time.ts";
 import { consistency, currentStreak, isScheduled, type Entries, type EntryStatus, type Frequency } from "../habits.ts";
 import { loadDay } from "../dayscore.ts";
+import { geminiSearch } from "./gemini.ts";
 
 export type Ctx = { supabase: SupabaseClient; tz: string; today: string; workspaces: Workspace[] };
 type Json = Record<string, unknown>;
@@ -98,6 +99,7 @@ export async function runRead(c: Ctx, name: ToolName, args: Json): Promise<Json>
       if (error) return { error: error.message };
       return { count: data?.length ?? 0, tasks: (data ?? []).map((t) => ({ ...t, workspace: wsName.get(t.workspace_id), workspace_id: undefined })) };
     }
+    case "web_search": { const r = await geminiSearch(TOOLS.web_search.schema.parse(args).query); return r as Json; }
     case "get_performance": return performance(c, TOOLS.get_performance.schema.parse(args).period);
     case "list_habits": {
       const rows = await habitRows(c);

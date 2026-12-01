@@ -104,3 +104,34 @@ export async function geminiChat(msgs: Msg[], context: string, think = false): P
     return { ok: false, reason: "unavailable", message: "Could not reach Gemini (timeout or network)." };
   }
 }
+
+// Web search for the assistant. Gemini cannot mix Google Search with our own tools in one request, so the search is its own
+// small request: the model searches, answers briefly, and the sources it used come back with it.
+export type WebAnswer = { answer: string; sources: { title: string; url: string }[] };
+export async function geminiSearch(query: string): Promise<WebAnswer | { error: string }> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return { error: "Web search needs a Gemini key." };
+  const model = process.env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: "Answer the question using Google Search. Be factual and brief (under 200 words). Say when sources disagree or the answer is uncertain. For Pakistan, prefer local sources and prices in PKR." }] },
+        contents: [{ role: "user", parts: [{ text: query.slice(0, 500) }] }],
+        tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 },
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+    if (res.status === 429) return { error: "The search allowance is used up for now. Try again later." };
+    if (!res.ok) return { error: `Search is unavailable right now (HTTP ${res.status}).` };
+    return parseSearch(await res.json());
+  } catch { return { error: "Could not reach the search service." }; }
+}
+export function parseSearch(body: unknown): WebAnswer | { error: string } {
+  const c = (body as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; groundingMetadata?: { groundingChunks?: { web?: { uri?: string; title?: string } }[] } }[] })?.candidates?.[0];
+  const answer = (c?.content?.parts ?? []).filter((p) => typeof p.text === "string" && !p.thought).map((p) => p.text).join("").trim();
+  if (!answer) return { error: "The search returned no answer." };
+  const seen = new Set<string>();
+  const sources = (c?.groundingMetadata?.groundingChunks ?? []).flatMap((g) => g.web?.uri && !seen.has(g.web.uri) ? (seen.add(g.web.uri), [{ title: String(g.web.title ?? g.web.uri), url: g.web.uri }]) : []).slice(0, 5);
+  return { answer, sources };
+}

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { planReminders, nextStatus, naggable, nextNagAt, NAG_MINUTES, type Draft } from "@/lib/reminders";
-import { dateInTz, zonedToUtc } from "@/lib/time";
+import { addDays, dateInTz, zonedToUtc } from "@/lib/time";
 import { tgSend, tgToken } from "@/lib/telegram";
 import { emailOn, sendEmail } from "@/lib/email";
 import { makeClient, parseGcalEnv, type GcalClient } from "@/lib/gcal";
@@ -10,6 +10,7 @@ import { syncGoogle } from "@/lib/gcal-sync";
 import { pullGoogleAlerts } from "@/lib/gcal-pull";
 import { claimDelivery, claimNag } from "@/lib/claim";
 import { dailyOccurrences } from "@/lib/daily-reminders";
+import { nightlySummary } from "@/lib/nightly";
 
 let gcalClient: { key: string; client: GcalClient } | null = null;   // reused between warm invocations so the Google token is cached
 
@@ -77,6 +78,34 @@ export async function GET(req: NextRequest) {
       const { error } = await db.from("reminders").insert({ owner_id: u.owner_id, kind: "custom", title: o.title, remind_at: o.at.toISOString(), channels: pushOn ? ["in_app", "push"] : ["in_app"], dedupe_key: o.key });
       if (!error) stats.created++; else if (error.code !== "23505") stats.failed++;
     }
+  }
+
+  // 1c) The 12 am summary: in the first half hour after local midnight, summarise the day that just ended. One per day (dedupe key).
+  for (const u of users ?? []) {
+    const tz = u.timezone ?? "Asia/Karachi";
+    const today = dateInTz(now, tz);
+    if (now.getTime() - zonedToUtc(`${today}T00:00`, tz).getTime() > 30 * 60_000) continue;
+    const day = addDays(today, -1);
+    const from = zonedToUtc(`${day}T00:00`, tz).toISOString(), to = zonedToUtc(`${today}T00:00`, tz).toISOString();
+    try {
+      const open = ["not_started", "in_progress", "waiting"];
+      const [{ data: done }, { data: still }, { data: habits }, { data: due }, { data: kdefs }] = await Promise.all([
+        db.from("tasks").select("title").eq("owner_id", u.owner_id).is("deleted_at", null).eq("status", "completed").gte("completed_at", from).lt("completed_at", to).limit(50),
+        db.from("tasks").select("title").eq("owner_id", u.owner_id).is("deleted_at", null).in("status", open).lte("current_deadline", day).limit(50),
+        db.from("habits").select("id, name").eq("owner_id", u.owner_id).is("archived_at", null).limit(40),
+        db.from("tasks").select("id").eq("owner_id", u.owner_id).is("deleted_at", null).in("status", open).eq("current_deadline", today).limit(100),
+        db.from("kpi_definitions").select("id, name, unit, target_value").eq("owner_id", u.owner_id).is("archived_at", null).limit(30),
+      ]);
+      const [{ data: hEnt }, { data: kEnt }] = await Promise.all([
+        db.from("habit_entries").select("habit_id, status").eq("entry_date", day).limit(100),
+        db.from("kpi_entries").select("kpi_id, actual_value").lte("period_start", day).gte("period_end", day).limit(100),
+      ]);
+      const kpis = (kdefs ?? []).flatMap((k) => { const e = (kEnt ?? []).find((x) => x.kpi_id === k.id); return e ? [{ name: k.name as string, value: Number(e.actual_value), target: k.target_value == null ? null : Number(k.target_value), unit: (k.unit as string | null) ?? null }] : []; });
+      const sum = nightlySummary({ date: day, completed: (done ?? []).map((t) => t.title as string), stillOpen: (still ?? []) as { title: string }[],
+        habits: (habits ?? []).map((h) => ({ name: h.name as string, done: (hEnt ?? []).some((e) => e.habit_id === h.id && e.status === "done") })), kpis, dueToday: (due ?? []).length });
+      const { error } = await db.from("reminders").insert({ owner_id: u.owner_id, kind: "daily_review", title: sum.title, body: sum.body, remind_at: now.toISOString(), channels: pushOn ? ["in_app", "push"] : ["in_app"], dedupe_key: `summary:${day}` });
+      if (!error) stats.created++; else if (error.code !== "23505") stats.failed++;
+    } catch { console.error("[summary] failed"); stats.summary_error = 1; }
   }
 
   // 1b) Events created in Google Calendar itself (phone/web) become Founder OS reminders too, so they alert on every device.
