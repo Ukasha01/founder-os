@@ -7,6 +7,7 @@ import { addDays, dateInTz, rangeUtc, timeInTz } from "../time";
 import { classifyDecision } from "../voice-commands";
 import { composeReply, localize } from "./reply";
 import { pickRole } from "./roles";
+import { DEFAULT_FILE_MESSAGE, FILE_BUCKET, MAX_FILES, MAX_FILE_BYTES, fileLabel, mimeOf, validFilePath } from "./files";
 import { detectLang, isEcho, languageDirective } from "./lang";
 
 // One assistant turn, shared by the typed form (redirect-based server action) and the live voice endpoint (JSON).
@@ -89,11 +90,27 @@ export type TurnResult =
   | { ok: false; error: string }
   | { ok: true; reply: string; pending: number; executed: number; refused: number; warning?: string; timing?: { llmMs: number; rounds: number; model: string; totalMs: number } };
 
-export async function runTurn(supabase: SupabaseClient, rawText: string, voice: boolean): Promise<TurnResult> {
-  const message = rawText.trim();
+export async function runTurn(supabase: SupabaseClient, rawText: string, voice: boolean, filePaths: string[] = []): Promise<TurnResult> {
+  const message = rawText.trim() || (filePaths.length ? DEFAULT_FILE_MESSAGE : "");
   if (!message) return { ok: false, error: "Write a message first." };
   if (message.length > 2000) return { ok: false, error: "Keep it under 2,000 characters." };
   const c = await makeCtx(supabase);
+
+  // Attached files: only from his own folder, small, and PDF. Read here, sent to Gemini with this one message.
+  const files: { mime: string; data: string; name: string }[] = [];
+  if (filePaths.length) {
+    const { data: cl } = await supabase.auth.getClaims();
+    const uid = String(cl?.claims?.sub ?? "");
+    if (!uid || filePaths.length > MAX_FILES || !filePaths.every((p) => validFilePath(p, uid))) return { ok: false, error: "That file can't be used. Attach a PDF up to 8 MB." };
+    let total = 0;
+    for (const path of filePaths) {
+      const { data: blob, error } = await supabase.storage.from(FILE_BUCKET).download(path);
+      if (error || !blob) return { ok: false, error: "I could not open the attached file. Attach it again." };
+      total += blob.size;
+      if (blob.size > MAX_FILE_BYTES || total > 10 * 1024 * 1024) return { ok: false, error: "The files are too big together (10 MB at most)." };
+      files.push({ mime: mimeOf(path), data: Buffer.from(await blob.arrayBuffer()).toString("base64"), name: fileLabel(path) });
+    }
+  }
 
   // Your own daily cap, so you reach it before Google's limit does.
   const cap = Number(process.env.AI_DAILY_REQUEST_CAP || 100);
@@ -110,7 +127,7 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
     if (lastA?.content && Date.now() - new Date(lastA.created_at).getTime() < 90_000 && !classifyDecision(message) && isEcho(message, lastA.content)) return { ok: true, reply: "", pending: 0, executed: 0, refused: 0 };
   }
   const { data: userMsg, error: e1 } = await supabase.from("ai_messages")
-    .insert({ conversation_id: conversationId, role: "user", content: message, input_mode: voice ? "voice" : "text" }).select("id").single();
+    .insert({ conversation_id: conversationId, role: "user", content: files.length ? `${message}\n📎 ${files.map((f) => f.name).join(", ")}` : message, input_mode: voice ? "voice" : "text" }).select("id").single();
   if (e1 || !userMsg) return { ok: false, error: e1?.message ?? "Could not save your message." };
 
   const lang = detectLang(message);
@@ -150,6 +167,8 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
     ((tasks ?? []).map((t) => `${t.id} | ${t.title} | ${wsName.get(t.workspace_id)} | ${t.priority} | ${t.current_deadline ?? "none"}`).join("\n") || "(none)");
   const msgs: Msg[] = (past ?? []).reverse().filter((m) => m.content).map((m): Msg => m.role === "user" ? { role: "user", text: m.content as string } : { role: "assistant", text: m.content as string, calls: [] });
 
+  // The file goes with this one message only (history keeps just its name), so old files are never re-sent.
+  if (files.length) { const last = msgs[msgs.length - 1]; if (last?.role === "user") last.files = files; }
   const proposals: Proposal[] = [];
   const readLog: { tool_name: string; input: Record<string, unknown> }[] = [];
   let finalText = "", model = "", failure: string | null = null;
@@ -158,7 +177,7 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   let nudged = false;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const tl = Date.now(); rounds++;
-    const r = await askLlm(msgs, context, { voice, userText: message, urdu });
+    const r = await askLlm(msgs, context, { voice, userText: message, urdu, needsGemini: files.length > 0 });
     llmMs += Date.now() - tl;
     if (!r.ok) { failure = r.message; break; }
     model = `${r.provider}:${r.model}`;

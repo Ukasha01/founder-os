@@ -58,7 +58,7 @@ export async function askGemini(contents: GeminiContent[], context: string): Pro
 // (Gemini needs them for function calling); one that came from another provider is rebuilt from its text and calls.
 export function toGeminiContents(msgs: Msg[]): GeminiContent[] {
   return msgs.map((m): GeminiContent => {
-    if (m.role === "user") return { role: "user", parts: [{ text: m.text }] };
+    if (m.role === "user") return { role: "user", parts: [...(m.files ?? []).map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } })), { text: m.text }] };
     if (m.role === "assistant") {
       if (m.provider === "gemini" && Array.isArray(m.raw)) return { role: "model", parts: m.raw as GeminiPart[] };
       const parts: GeminiPart[] = [];

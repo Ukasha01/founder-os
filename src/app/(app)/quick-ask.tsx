@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downsample, floatToInt16, int16ToBytes, pcm16ToWav } from "@/lib/wav";
 import { btn, btnPrimary, input } from "@/lib/ui";
+import { uploadAssistantFile } from "@/lib/ai/upload";
 import { approveOne, pendingActions, skipOne, type Pending } from "./quick-ask-actions";
 
 const store = { get: (k: string, d: string) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -25,6 +26,8 @@ export function QuickAsk({ enabled }: { enabled: boolean }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [autoSend, setAutoSend] = useState(true);
+  const [files, setFiles] = useState<{ path: string; name: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
   const media = useRef<{ rec: MediaRecorder; stream: MediaStream; ctx: AudioContext; chunks: Blob[]; raf: number; timer: ReturnType<typeof setInterval> } | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -56,17 +59,25 @@ export function QuickAsk({ enabled }: { enabled: boolean }) {
   }, [enabled, show]);
   useEffect(() => () => cancelRecording(), [cancelRecording]);
 
+  const attach = async (list: FileList | null) => {
+    const f = list?.[0]; if (!f) return;
+    setUploading(true); setError("");
+    const r = await uploadAssistantFile(f);
+    if ("error" in r) setError(r.error); else setFiles((x) => [...x, r].slice(0, 2));
+    setUploading(false);
+  };
+
   const send = useCallback(async (message: string) => {
-    const m = message.trim(); if (!m) return;
+    const m = message.trim(); if (!m && !files.length) return;
     setPhase("thinking"); setError(""); setReply("");
     try {
-      const r = await fetch("/api/assistant/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: m, voice: false }) });
+      const r = await fetch("/api/assistant/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: m, voice: false, files: files.map((f) => f.path) }) });
       const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; reply?: string };
       if (!r.ok || !j.ok) setError(j.error ?? "The assistant could not answer.");
-      else { setReply(j.reply ?? ""); setText(""); setPending(await pendingActions().catch(() => [])); router.refresh(); }
+      else { setReply(j.reply ?? ""); setText(""); setFiles([]); setPending(await pendingActions().catch(() => [])); router.refresh(); }
     } catch { setError("Could not reach the assistant. Check your connection."); }
     setPhase("idle");
-  }, [router]);
+  }, [router, files]);
 
   const transcribe = useCallback(async (blob: Blob) => {
     setPhase("transcribing");
@@ -150,7 +161,17 @@ export function QuickAsk({ enabled }: { enabled: boolean }) {
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(text); } }}
                 placeholder={phase === "recording" ? `Listening… ${secs}s. Tap the square when done.` : phase === "transcribing" ? "Understanding…" : "Type or tap the mic and speak"}
                 className={`${input} min-w-0 flex-1 resize-none`} aria-label="Message for the assistant" dir="auto" />
-              <button type="button" onClick={() => void send(text)} disabled={busy || phase === "recording" || !text.trim()} className={btnPrimary}>{phase === "thinking" ? "…" : "Send"}</button>
+              <button type="button" onClick={() => void send(text)} disabled={busy || phase === "recording" || uploading || (!text.trim() && !files.length)} className={btnPrimary}>{phase === "thinking" ? "…" : "Send"}</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label className="cursor-pointer rounded-full border border-line px-3 py-1.5 font-medium text-neutral-700 transition hover:bg-tint">
+                {uploading ? "Uploading…" : "📎 Attach PDF"}
+                <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={busy || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+              </label>
+              {files.map((f) => (
+                <span key={f.path} className="inline-flex items-center gap-1 rounded-full bg-tint px-3 py-1.5 text-neutral-700">{f.name}
+                  <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((x) => x.filter((y) => y.path !== f.path))} className="text-neutral-500 hover:text-ink">×</button></span>
+              ))}
             </div>
             <label className="flex items-center gap-2 text-xs text-neutral-600"><input type="checkbox" checked={autoSend} onChange={(e) => { setAutoSend(e.target.checked); store.set("fos-quick-autosend", e.target.checked ? "1" : "0"); }} />Send as soon as I stop speaking</label>
 

@@ -11,6 +11,7 @@ import { pullGoogleAlerts } from "@/lib/gcal-pull";
 import { claimDelivery, claimNag } from "@/lib/claim";
 import { dailyOccurrences } from "@/lib/daily-reminders";
 import { nightlySummary } from "@/lib/nightly";
+import { FILE_BUCKET } from "@/lib/ai/files";
 
 let gcalClient: { key: string; client: GcalClient } | null = null;   // reused between warm invocations so the Google token is cached
 
@@ -106,6 +107,18 @@ export async function GET(req: NextRequest) {
       const { error } = await db.from("reminders").insert({ owner_id: u.owner_id, kind: "daily_review", title: sum.title, body: sum.body, remind_at: now.toISOString(), channels: pushOn ? ["in_app", "push"] : ["in_app"], dedupe_key: `summary:${day}` });
       if (!error) stats.created++; else if (error.code !== "23505") stats.failed++;
     } catch { console.error("[summary] failed"); stats.summary_error = 1; }
+  }
+
+  // 1d) Files sent to the assistant are removed after 7 days. Checked once an hour.
+  if (now.getUTCMinutes() === 7) {
+    try {
+      const cutoff = now.getTime() - 7 * 86_400_000;
+      for (const u of users ?? []) {
+        const { data: list } = await db.storage.from(FILE_BUCKET).list(u.owner_id as string, { limit: 100 });
+        const old = (list ?? []).filter((f) => f.created_at && new Date(f.created_at).getTime() < cutoff).map((f) => `${u.owner_id}/${f.name}`);
+        if (old.length) { await db.storage.from(FILE_BUCKET).remove(old); stats.files_removed = (stats.files_removed ?? 0) + old.length; }
+      }
+    } catch { console.error("[files] cleanup failed"); }
   }
 
   // 1b) Events created in Google Calendar itself (phone/web) become Founder OS reminders too, so they alert on every device.

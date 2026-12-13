@@ -8,7 +8,7 @@ import { breaker } from "./breaker.ts";
 export type ToolCall = { id: string; name: string; args: Record<string, unknown> };
 export type ToolResult = { id: string; name: string; output: unknown };
 export type Msg =
-  | { role: "user"; text: string }
+  | { role: "user"; text: string; files?: { mime: string; data: string; name: string }[] }
   | { role: "assistant"; text: string; calls: ToolCall[]; raw?: unknown; provider?: string }
   | { role: "tool"; results: ToolResult[] };
 
@@ -16,7 +16,7 @@ export type LlmResult =
   | { ok: true; text: string; calls: ToolCall[]; raw?: unknown; model: string; provider: string }
   | { ok: false; reason: "not_configured" | "quota" | "unavailable" | "bad_response"; message: string };
 
-export type LlmOpts = { voice: boolean; userText: string; urdu?: boolean };
+export type LlmOpts = { voice: boolean; userText: string; urdu?: boolean; needsGemini?: boolean };
 
 type Compat = { name: string; base: string; key: string; model: string };
 
@@ -106,7 +106,8 @@ export function routingText(msgs: Msg[], now: string): string {
 
 export async function askLlm(msgs: Msg[], context: string, o: LlmOpts): Promise<LlmResult> {
   const env = process.env;
-  const order = providerOrder(env, !!o.urdu, !o.voice);
+  // Only Gemini can read files; the fast open models cannot, so a turn with a file never falls back to them.
+  const order = o.needsGemini ? (env.GEMINI_API_KEY ? ["gemini"] : []) : providerOrder(env, !!o.urdu, !o.voice);
   if (!order.length) return { ok: false, reason: "not_configured", message: "The assistant has no AI key yet. Add GEMINI_API_KEY (or GROQ_API_KEY) in Vercel to switch it on." };
   const compat = new Map(compatProviders(env).map((p) => [p.name, p]));
   let last: LlmResult | null = null;

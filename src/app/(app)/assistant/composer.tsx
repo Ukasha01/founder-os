@@ -3,6 +3,7 @@
 import { stripMarkdown } from "@/lib/ai/reply";
 import { useEffect, useRef, useState } from "react";
 import { askAssistant } from "./actions";
+import { uploadAssistantFile } from "@/lib/ai/upload";
 import { SubmitButton } from "@/components/submit-button";
 import { input } from "@/lib/ui";
 import { MESSAGES, classifyRecognitionError, diagnose, micPermissionState, type VoiceIssue } from "@/lib/voice";
@@ -24,6 +25,15 @@ export function Composer({ enabled, lastReply }: { enabled: boolean; lastReply: 
   const [speak, setSpeak] = useState(false);
   const [supported, setSupported] = useState(false);
   const [msg, setMsg] = useState("");
+  const [files, setFiles] = useState<{ path: string; name: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const attach = async (list: FileList | null) => {
+    const f = list?.[0]; if (!f) return;
+    setUploading(true); setMsg("");
+    const r = await uploadAssistantFile(f);
+    if ("error" in r) setMsg(r.error); else setFiles((x) => [...x, r].slice(0, 2));
+    setUploading(false);
+  };
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -80,18 +90,26 @@ export function Composer({ enabled, lastReply }: { enabled: boolean; lastReply: 
   return (
     <div className="sticky bottom-20 mt-6 md:bottom-4">
       {msg && <p role="alert" className="mb-2 rounded-xl bg-amber-50 p-2 text-sm text-amber-900">{msg}</p>}
-      <form ref={form} action={askAssistant} className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-pop">
+      <form ref={form} action={askAssistant} onSubmit={() => { setTimeout(() => setFiles([]), 0); }} className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-pop">
         <input type="hidden" name="voice" value={voice ? "1" : "0"} />
+        {files.map((f) => <input key={f.path} type="hidden" name="file" value={f.path} />)}
+        <label aria-label="Attach a PDF" title="Attach a PDF" className={`grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-lg transition hover:bg-line active:scale-90 ${!enabled || uploading ? "pointer-events-none opacity-50" : ""}`}>
+          {uploading ? "…" : "📎"}
+          <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={!enabled || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+        </label>
         {supported && (
           <button type="button" onClick={listening ? stop : () => void start()} disabled={!enabled} aria-pressed={listening} aria-label={listening ? "Stop listening" : "Speak"}
             className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition active:scale-90 ${listening ? "animate-pulse bg-rose-500 text-white" : "bg-tint text-ink hover:bg-line"}`}>
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>
         )}
-        <input name="message" value={text} onChange={(e) => { setText(e.target.value); setVoice(false); }} required maxLength={2000} autoComplete="off" disabled={!enabled}
+        <input name="message" value={text} onChange={(e) => { setText(e.target.value); setVoice(false); }} required={!files.length} maxLength={2000} autoComplete="off" disabled={!enabled}
           placeholder={!enabled ? "Assistant is not switched on yet" : listening ? "Listening…" : "Type or tap the mic and speak"} className={`${input} min-w-0 flex-1 border-0 focus:ring-0`} aria-label="Message the assistant" />
         <SubmitButton variant="primary">Send</SubmitButton>
       </form>
+      {files.length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-2 text-xs">{files.map((f) => <span key={f.path} className="inline-flex items-center gap-1 rounded-full bg-tint px-3 py-1.5">📎 {f.name}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((x) => x.filter((y) => y.path !== f.path))} className="text-neutral-500 hover:text-ink">×</button></span>)}</p>
+      )}
       <details className="mt-2 text-xs text-neutral-500">
         <summary className="cursor-pointer">Voice settings</summary>
         <div className="mt-2 flex flex-wrap items-center gap-4 rounded-xl bg-surface p-3">

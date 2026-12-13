@@ -19,10 +19,11 @@ export async function newChat() {
 }
 
 export async function askAssistant(formData: FormData) {
-  const text = z.string().trim().min(1, "Write a message first.").max(2000, "Keep it under 2,000 characters.").safeParse(formData.get("message"));
+  const files = formData.getAll("file").filter((f): f is string => typeof f === "string" && f.length > 0).slice(0, 5);
+  const text = z.string().trim().min(files.length ? 0 : 1, "Write a message first.").max(2000, "Keep it under 2,000 characters.").safeParse(formData.get("message"));
   if (!text.success) go(text.error.issues[0].message);
   const supabase = await createClient();
-  const r = await runTurn(supabase, text.data, formData.get("voice") === "1");
+  const r = await runTurn(supabase, text.data, formData.get("voice") === "1", files);
   go(r.ok ? undefined : r.error);
 }
 
