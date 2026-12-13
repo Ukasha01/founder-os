@@ -165,8 +165,8 @@ export function QuickAsk({ enabled }: { enabled: boolean }) {
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <label className="cursor-pointer rounded-full border border-line px-3 py-1.5 font-medium text-neutral-700 transition hover:bg-tint">
-                {uploading ? "Uploading…" : "📎 Attach PDF"}
-                <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={busy || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+                {uploading ? "Uploading…" : "📎 Photo or PDF"}
+                <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={busy || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
               </label>
               {files.map((f) => (
                 <span key={f.path} className="inline-flex items-center gap-1 rounded-full bg-tint px-3 py-1.5 text-neutral-700">{f.name}

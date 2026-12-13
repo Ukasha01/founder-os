@@ -93,9 +93,9 @@ export function Composer({ enabled, lastReply }: { enabled: boolean; lastReply: 
       <form ref={form} action={askAssistant} onSubmit={() => { setTimeout(() => setFiles([]), 0); }} className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-pop">
         <input type="hidden" name="voice" value={voice ? "1" : "0"} />
         {files.map((f) => <input key={f.path} type="hidden" name="file" value={f.path} />)}
-        <label aria-label="Attach a PDF" title="Attach a PDF" className={`grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-lg transition hover:bg-line active:scale-90 ${!enabled || uploading ? "pointer-events-none opacity-50" : ""}`}>
+        <label aria-label="Attach a photo, screenshot or PDF" title="Attach a photo, screenshot or PDF" className={`grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-full bg-tint text-lg transition hover:bg-line active:scale-90 ${!enabled || uploading ? "pointer-events-none opacity-50" : ""}`}>
           {uploading ? "…" : "📎"}
-          <input type="file" accept="application/pdf,.pdf" className="sr-only" disabled={!enabled || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
+          <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={!enabled || uploading || files.length >= 2} onChange={(e) => { void attach(e.target.files); e.target.value = ""; }} />
         </label>
         {supported && (
           <button type="button" onClick={listening ? stop : () => void start()} disabled={!enabled} aria-pressed={listening} aria-label={listening ? "Stop listening" : "Speak"}

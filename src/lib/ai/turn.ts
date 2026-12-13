@@ -101,7 +101,7 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   if (filePaths.length) {
     const { data: cl } = await supabase.auth.getClaims();
     const uid = String(cl?.claims?.sub ?? "");
-    if (!uid || filePaths.length > MAX_FILES || !filePaths.every((p) => validFilePath(p, uid))) return { ok: false, error: "That file can't be used. Attach a PDF up to 8 MB." };
+    if (!uid || filePaths.length > MAX_FILES || !filePaths.every((p) => validFilePath(p, uid))) return { ok: false, error: "That file can't be used. Attach a picture or PDF up to 8 MB." };
     let total = 0;
     for (const path of filePaths) {
       const { data: blob, error } = await supabase.storage.from(FILE_BUCKET).download(path);
