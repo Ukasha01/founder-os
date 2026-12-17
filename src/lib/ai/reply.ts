@@ -30,7 +30,7 @@ export function localize(name: string, input: Record<string, unknown> | undefine
   return "ایک تبدیلی";
 }
 
-export type ReplyInput = { urdu: boolean; modelText: string; done: string[]; waiting: string[]; errors: string[]; skipped?: number; dropped?: number; heard?: string; plain?: boolean };
+export type ReplyInput = { urdu: boolean; modelText: string; done: string[]; waiting: string[]; errors: string[]; skipped?: number; dropped?: number; heard?: string; plain?: boolean; question?: string };
 
 export function composeReply(o: ReplyInput): string {
   const { urdu } = o;
@@ -42,6 +42,7 @@ export function composeReply(o: ReplyInput): string {
   if (o.errors.length) parts.push(urdu ? `یہ نہیں ہو سکا: ${o.errors[0]}` : `Could not do: ${o.errors[0]}`);
   if (o.dropped && o.dropped > 0) parts.push(urdu ? `${o.dropped} مزید کام چھوڑ دیے گئے، دوبارہ کہیں۔` : `${o.dropped} more were left out; ask again for those.`);
   if (o.skipped) parts.push(urdu ? "ٹھیک ہے، چھوڑ دیا۔" : "Okay, skipped.");
+  if (parts.length && o.question) parts.push(o.question);   // the next question of a guided flow survives the "Done" summary
   if (parts.length) return parts.join(" ");
   return o.plain ? stripMarkdown(o.modelText) : o.modelText.trim();   // a plain answer or a question: the model's own words (shown with light formatting; stripped for speech)
 }

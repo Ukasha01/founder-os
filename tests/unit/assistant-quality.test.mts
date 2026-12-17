@@ -60,3 +60,21 @@ test("a long English message with stray words is not mistaken for Roman Urdu", a
   assert.equal(detectLang("mujhe kal ki tasks bata do"), "ur");
   assert.equal(detectLang("کل کے کام بتاؤ"), "ur");
 });
+
+test("destructive actions need a clear request; 'before' never cancels", async () => {
+  const { destructiveIntent, followUpQuestion } = await import("../../src/lib/ai/guard.ts");
+  assert.equal(destructiveIntent("i want reminder before"), false);
+  assert.equal(destructiveIntent("next?"), false);
+  assert.equal(destructiveIntent("cancel the old reminder"), true);
+  assert.equal(destructiveIntent("yes", "Shall I cancel the old reminder?"), true);
+  assert.equal(destructiveIntent("yes", "When should I remind you?"), false);
+  assert.equal(followUpQuestion("Done. Next: OS theory project (due 31 Dec). When should I remind you?"), "When should I remind you?");
+  assert.equal(followUpQuestion("All set."), "");
+});
+
+test("upcomingDays gives the real weekday dates", async () => {
+  const { upcomingDays } = await import("../../src/lib/ai/guard.ts");
+  const t = upcomingDays("2026-12-18", "Asia/Karachi");
+  assert.match(t, /^Fri 2026-12-18, Sat 2026-12-19/);
+  assert.match(t, /Wed 2026-12-23/);
+});

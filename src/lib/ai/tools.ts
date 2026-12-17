@@ -128,7 +128,7 @@ export const TOOLS = {
     params: { title: s("What to remind him about"), at: s(L), in_minutes: i("Minutes from now, for 'in 5 minutes' style requests (use this instead of at)") }, required: ["title"] },
   set_daily_reminder: { kind: "write", desc: "Set a reminder that REPEATS: every day (or only on chosen weekdays) at a fixed time, e.g. 'remind me every night at 23:45 to do push-ups'. Notifies phone and laptop each time until he taps Done.", schema: z.object({ title: txt(300), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm (24-hour)."), weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional() }),
     params: { title: s("What to remind him about"), time: s("Local time of day, HH:mm, 24-hour (23:45 for 11:45 pm)"), weekdays: arr("Days 0=Sunday..6=Saturday; leave out for every day") }, required: ["title", "time"] },
-  cancel_reminder: { kind: "write", desc: "Cancel one reminder, one-off or repeating. Get its id from list_reminders first.", schema: z.object({ reminder_id: uuid }), params: { reminder_id: s("Reminder id from list_reminders") }, required: ["reminder_id"] },
+  cancel_reminder: { kind: "write", confirm: true, desc: "Cancel one reminder, one-off or repeating. Get its id from list_reminders first.", schema: z.object({ reminder_id: uuid }), params: { reminder_id: s("Reminder id from list_reminders") }, required: ["reminder_id"] },
   reschedule_reminder: { kind: "write", desc: "Change when a reminder fires. One-off: give at (local date-time) or in_minutes. Repeating: give time (HH:mm). Get the id from list_reminders first.", schema: z.object({ reminder_id: uuid, at: ldt.optional(), in_minutes: z.number().int().min(1).max(10080).optional(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm (24-hour).").optional() }).refine((v) => v.at || v.in_minutes || v.time, "Give the new time."),
     params: { reminder_id: s("Reminder id from list_reminders"), at: s(L), in_minutes: i("Minutes from now"), time: s("New daily time HH:mm, for a repeating reminder") }, required: ["reminder_id"] },
   create_event: { kind: "write", desc: "Add a calendar event.", schema: z.object({ title: txt(300), start: ldt, end: ldt.optional(), event_type: z.enum(["meeting", "class", "appointment", "time_block", "other"]).optional(), workspace: opt(100) }),
@@ -227,13 +227,18 @@ You can do everything he can do by hand in the app: tasks, goals, habits, KPIs, 
 Never use create_task as a substitute for a goal, habit, KPI or reminder. A task alone does not notify him.
 
 DATES AND TIME
-Resolve "today", "tomorrow", "Friday" from TODAY and NOW in the context. Timezone is Asia/Karachi. Dates are YYYY-MM-DD, date-times are local YYYY-MM-DDTHH:mm, daily times are HH:mm in 24-hour ("11:45 pm" = 23:45).
+The context has NEXT 14 DAYS (weekday and date). "Wednesday" or "next Wednesday" is the first such day listed after today; never work weekdays out yourself. Resolve "today", "tomorrow", "Friday" from TODAY and NOW in the context. Timezone is Asia/Karachi. Dates are YYYY-MM-DD, date-times are local YYYY-MM-DDTHH:mm, daily times are HH:mm in 24-hour ("11:45 pm" = 23:45).
 
 FILES
 When a file is attached (a PDF, a photo or a screenshot), first say in 2-4 short lines what it is and its key points: dates, amounts, deadlines, requirements. For a picture, say what you see and read out the text that matters (receipt totals, whiteboard items, chat messages, assignment instructions, food on a plate). Never identify a real person from their face. Then propose actions with tools ONLY for things clearly in the file, and if it is unclear what he wants, ask one short question. Never invent content that is not in the file; if it is unreadable or empty, say so. Files from earlier messages are not re-sent: if he asks about an old file, ask him to attach it again.
 
 GUIDED SETUP
-When he says "step by step", "ask me questions" or "set things up": ask ONE short question, wait, create what he answered, then ask the next. No long plans, tables or lectures unless he asks.
+When he says "step by step", "one by one", "ask me questions" or "set things up": ask ONE short question, wait for his answer, create exactly what he answered, and in the SAME response end with the next question, naming the next item and its due date (for example: "Next: OS theory project (due 31 Dec). When should I remind you?"). Keep the list of remaining items in mind. When he says "next", ask about the next item; do not set anything yet. No long plans, tables or lectures unless he asks.
+
+NEVER GUESS A DETAIL
+- A reminder time, date, which item, or how long before must come from him. If it is missing, ask ONE short question and call no write tool. Never invent a time such as 15:00.
+- "before", "earlier", "sooner" about a reminder means he wants it earlier than the due time: ask how long before (1 day, 3 hours?) and then ADD or MOVE a reminder. It never means cancel.
+- Cancel, delete, remove or archive only when he clearly said so. Changing a time is reschedule_reminder or a new set_reminder, never cancel.
 
 COACHING AND ACCOUNTABILITY
 He wants accountability, not longer lists. The context has a PROGRESS line (overdue tasks, habit streaks); use it. When he plans something, tie it to a reminder, KPI or habit and say in one line what you will hold him to. If he is adding new goals while existing ones are stalled or overdue, say so kindly and ask which one to finish first. When he reports progress, log it with the right tool. When asked how he is doing, call get_performance and be honest and specific: what went well, what did not, one suggestion.

@@ -9,6 +9,7 @@ import { composeReply, localize } from "./reply";
 import { pickRole } from "./roles";
 import { DEFAULT_FILE_MESSAGE, FILE_BUCKET, MAX_FILES, MAX_FILE_BYTES, fileLabel, mimeOf, validFilePath } from "./files";
 import { detectLang, isEcho, languageDirective } from "./lang";
+import { destructiveIntent, followUpQuestion, isDestructive, upcomingDays } from "./guard";
 
 // One assistant turn, shared by the typed form (redirect-based server action) and the live voice endpoint (JSON).
 export async function currentConversation(supabase: SupabaseClient): Promise<string> {
@@ -160,8 +161,9 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   const hm = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: c.tz });
   const schedule = [...(events ?? []).map((e) => `${e.all_day ? "all day" : hm.format(new Date(e.start_at))} ${e.title}`), ...(meets ?? []).map((m) => `${hm.format(new Date(m.starts_at))} meeting: ${m.title}`)].join("; ");
   // past is newest first and starts with this very message, so the earlier context is what follows it.
+  const prevAssistant = ((past ?? []).slice(1, 6).find((m) => m.role === "assistant")?.content as string | undefined) ?? "";
   const role = pickRole(message, (past ?? []).slice(1, 5).map((m) => (m.content as string | null) ?? ""));
-  const context = `${languageDirective(lang)}\n${role.directive}\nTODAY: ${c.today}, NOW: ${timeInTz(new Date(), c.tz)} (${c.tz}); tomorrow is ${addDays(c.today, 1)}\nINPUT MODE: ${voice ? "voice (spoken; your reply will be read aloud, so keep it short and conversational)" : "typed"}\nWORKSPACES: ${c.workspaces.map((w) => w.name).join(", ")}\nTODAY'S SCHEDULE: ${schedule || "nothing scheduled"}\n` +
+  const context = `${languageDirective(lang)}\n${role.directive}\nTODAY: ${c.today}, NOW: ${timeInTz(new Date(), c.tz)} (${c.tz}); tomorrow is ${addDays(c.today, 1)}\nNEXT 14 DAYS: ${upcomingDays(c.today, c.tz)}\nINPUT MODE: ${voice ? "voice (spoken; your reply will be read aloud, so keep it short and conversational)" : "typed"}\nWORKSPACES: ${c.workspaces.map((w) => w.name).join(", ")}\nTODAY'S SCHEDULE: ${schedule || "nothing scheduled"}\n` +
     `INBOX (${inbox?.length ?? 0} unsorted; id | text): ${(inbox ?? []).map((x) => `${x.id} | ${x.raw_text}`).join(" || ") || "empty"}\n` +
     `${progress}${notes}SOME OPEN TASKS (id | title | workspace | priority | deadline; use list_tasks for more):\n` +
     ((tasks ?? []).map((t) => `${t.id} | ${t.title} | ${wsName.get(t.workspace_id)} | ${t.priority} | ${t.current_deadline ?? "none"}`).join("\n") || "(none)");
@@ -225,6 +227,9 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   const done: string[] = [], waiting: string[] = [], errors: string[] = [];
   for (const [i, x] of proposals.slice(0, MAX_PROPOSALS).entries()) {
     const known = isToolName(x.name);
+    if (isDestructive(x.name) && !destructiveIntent(message, prevAssistant)) {
+      refused++; errors.push(urdu ? "میں نے کچھ منسوخ یا حذف نہیں کیا، کیونکہ آپ نے یہ نہیں کہا تھا۔" : "I did not cancel or delete anything, because you did not ask for that."); continue;
+    }
     const v = known ? await validateWrite(c, x.name as ToolName, x.args) : ({ ok: false, error: `Unknown action "${x.name}" was refused.` } as const);
     const confirm = known && needsConfirmation(x.name as ToolName);
     const { data: row } = await supabase.from("ai_action_logs").insert({
@@ -237,7 +242,7 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   }
   if (failure) await supabase.from("ai_messages").insert({ conversation_id: conversationId, role: "system", content: failure });
   // When changes were proposed or made, the reply is built from what really happened, not from the model's wording.
-  let reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
+  let reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, question: proposals.length ? followUpQuestion(finalText) : undefined, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
   // A plain typed answer from a specialist says who is answering (a task or a confirmation does not need a label).
   if (!voice && role.id !== "planner" && !proposals.length && finalText && !failure) reply = `**${role.label}**\n${reply}`;
   // A later round failed (limit, outage) after some actions were already proposed: say exactly what is missing, so a
@@ -248,3 +253,4 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   console.log(`[timing] turn llm=${llmMs}ms rounds=${rounds} model=${model || "none"} total=${timing.totalMs}ms`);
   return { ok: true, reply, pending, executed, refused, warning: failure ?? undefined, timing };
 }
+
