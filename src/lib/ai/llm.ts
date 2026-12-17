@@ -104,6 +104,16 @@ export function routingText(msgs: Msg[], now: string): string {
   return [now, ...recent].join(" \n ");
 }
 
+const LABEL: Record<string, string> = { gemini: "Gemini", groq: "Groq", cerebras: "Cerebras" };
+export function failureMessage(failed: { name: string; reason: string }[]): string {
+  const label = (n: string) => LABEL[n] ?? n;
+  if (failed.every((f) => f.reason === "quota" || f.reason === "recent")) {
+    return `${failed.map((f) => label(f.name)).join(" and ")} have all hit their free limits. Wait about a minute and send it again (per-minute limits clear fast; daily ones reset overnight). Nothing was changed.`;
+  }
+  const part = failed.map((f) => `${label(f.name)} ${f.reason === "quota" ? "hit its free limit" : f.reason === "recent" ? "failed a moment ago" : "is not responding"}`).join(", ");
+  return `The assistant could not answer: ${part}. Try again in a minute.`;
+}
+
 export async function askLlm(msgs: Msg[], context: string, o: LlmOpts): Promise<LlmResult> {
   const env = process.env;
   // Only Gemini can read files; the fast open models cannot, so a turn with a file never falls back to them.
@@ -111,15 +121,19 @@ export async function askLlm(msgs: Msg[], context: string, o: LlmOpts): Promise<
   if (!order.length) return { ok: false, reason: "not_configured", message: "The assistant has no AI key yet. Add GEMINI_API_KEY (or GROQ_API_KEY) in Vercel to switch it on." };
   const compat = new Map(compatProviders(env).map((p) => [p.name, p]));
   let last: LlmResult | null = null;
+  const failed: { name: string; reason: string }[] = [];
   for (const name of order) {
     // a provider that just failed (quota, outage) is skipped for a while instead of costing a timeout on every turn,
     // unless it is the only one left
-    if (breaker.open(`llm:${name}`) && order.length > 1 && name !== order[order.length - 1]) continue;
+    if (breaker.open(`llm:${name}`) && order.length > 1 && name !== order[order.length - 1]) { failed.push({ name, reason: "recent" }); continue; }
     const r = name === "gemini" ? await geminiChat(msgs, context, !o.voice) : await askCompat(compat.get(name)!, msgs, context, o);
     if (r.ok) { breaker.ok(`llm:${name}`); return r; }
     breaker.fail(`llm:${name}`, r.reason === "quota" ? { limit: 1, coolMs: 90_000 } : { limit: 2, coolMs: 30_000 });
+    failed.push({ name, reason: r.reason });
     last = !last || r.reason === "quota" ? r : last;  // keep the most useful message: a quota notice beats a generic failure
   }
+  // Say what happened to EVERY provider, so "groq's limit" never hides that Gemini failed too.
+  if (failed.length > 1 && last && !last.ok) return { ...last, message: failureMessage(failed) };
   if (last && !last.ok && last.reason === "quota" && !env.GROQ_API_KEY) return { ...last, message: `${last.message} Add a free GROQ_API_KEY in Vercel to get a second, larger allowance.` };
   return last!;
 }

@@ -95,6 +95,11 @@ export async function geminiChat(msgs: Msg[], context: string, think = false): P
   try {
     let res = await call(true);
     if (res.status === 400) res = await call(false);   // a model that rejects the thinking setting
+    if (res.status === 429) {
+      // The free tier also limits requests per MINUTE; a short wait often clears that, so wait once (max 6 s) before giving up.
+      const wait = retryDelayMs(await res.text().catch(() => ""));
+      if (wait !== null && wait <= 6000) { await new Promise((r) => setTimeout(r, wait)); res = await call(true); }
+    }
     if (res.status === 429) return { ok: false, reason: "quota", message: "Gemini's free limit is reached for now." };
     if (!res.ok) return { ok: false, reason: "unavailable", message: `Gemini is unavailable right now (HTTP ${res.status}).` };
     const parsed = parseGemini(await res.json());
@@ -134,4 +139,10 @@ export function parseSearch(body: unknown): WebAnswer | { error: string } {
   const seen = new Set<string>();
   const sources = (c?.groundingMetadata?.groundingChunks ?? []).flatMap((g) => g.web?.uri && !seen.has(g.web.uri) ? (seen.add(g.web.uri), [{ title: String(g.web.title ?? g.web.uri), url: g.web.uri }]) : []).slice(0, 5);
   return { answer, sources };
+}
+
+/** Gemini says how long to wait in its 429 body, e.g. "retryDelay": "4s". Null when it gives no short delay (daily limit). */
+export function retryDelayMs(body: string): number | null {
+  const m = body.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+  return m ? Math.ceil(Number(m[1]) * 1000) + 300 : null;
 }

@@ -37,3 +37,17 @@ test("the right team member is picked from the topic", () => {
   assert.equal(pickRole("ok", ["let's plan your plank and push-ups", "sure"]).id, "fitness");   // a bare "ok" keeps the topic
   assert.equal(pickRole("add a task to call Ali tomorrow", ["push-ups"]).id, "planner");        // a clear new topic wins
 });
+
+test("failureMessage names every provider that failed", async () => {
+  const { failureMessage } = await import("../../src/lib/ai/llm.ts");
+  const both = failureMessage([{ name: "gemini", reason: "quota" }, { name: "groq", reason: "quota" }]);
+  assert.match(both, /Gemini and Groq have all hit their free limits/);
+  const mixed = failureMessage([{ name: "gemini", reason: "unavailable" }, { name: "groq", reason: "quota" }]);
+  assert.match(mixed, /Gemini is not responding, Groq hit its free limit/);
+});
+
+test("retryDelayMs reads Gemini's short wait and ignores bodies without one", async () => {
+  const { retryDelayMs } = await import("../../src/lib/ai/gemini.ts");
+  assert.equal(retryDelayMs('{"error":{"details":[{"retryDelay":"4s"}]}}'), 4300);
+  assert.equal(retryDelayMs('{"error":{"message":"quota exceeded"}}'), null);
+});
