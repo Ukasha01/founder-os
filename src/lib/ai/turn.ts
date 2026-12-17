@@ -240,6 +240,9 @@ export async function runTurn(supabase: SupabaseClient, rawText: string, voice: 
   let reply = composeReply({ urdu, modelText: proposals.length ? "" : finalText, done, waiting, errors, dropped: Math.max(0, proposals.length - MAX_PROPOSALS), heard: voice ? message : undefined, plain: voice });
   // A plain typed answer from a specialist says who is answering (a task or a confirmation does not need a label).
   if (!voice && role.id !== "planner" && !proposals.length && finalText && !failure) reply = `**${role.label}**\n${reply}`;
+  // A later round failed (limit, outage) after some actions were already proposed: say exactly what is missing, so a
+  // half-finished multi-part request is never mistaken for a finished one.
+  if (failure && proposals.length) reply += urdu ? " ⚠️ باقی کام اے آئی کی حد کی وجہ سے رک گئے۔ مکمل کرنے کے لیے “جاری رکھو” لکھیں۔" : ` ⚠️ I stopped after ${proposals.length} of your items because the AI hit a limit. Say "continue" and I will do the rest.`;
   if (aMsg && (proposals.length || reply !== finalText)) await supabase.from("ai_messages").update({ content: reply }).eq("id", aMsg.id);
   const timing = { llmMs, rounds, model, totalMs: Date.now() - t0 };
   console.log(`[timing] turn llm=${llmMs}ms rounds=${rounds} model=${model || "none"} total=${timing.totalMs}ms`);

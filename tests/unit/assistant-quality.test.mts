@@ -51,3 +51,12 @@ test("retryDelayMs reads Gemini's short wait and ignores bodies without one", as
   assert.equal(retryDelayMs('{"error":{"details":[{"retryDelay":"4s"}]}}'), 4300);
   assert.equal(retryDelayMs('{"error":{"message":"quota exceeded"}}'), null);
 });
+
+test("a long English message with stray words is not mistaken for Roman Urdu", async () => {
+  const { detectLang } = await import("../../src/lib/ai/lang.ts");
+  const m = "Community service field work need to do atleast 1 field till next wednesday OS theory project deadline 31 december need to record video and group work till next week then OS LAB project need to be make and need group discussion and work till next week and also makeup class on next tuedat 29 date and presentation also software enginnering fyp type report need to be done nefore next tuesday entrenprenuership assigmnets need to be wide up till saturday sunday adbms lab if unclear about anything ask me question";
+  assert.equal(detectLang(m), "en");
+  assert.equal(detectLang("kal ka kaam batao"), "ur");
+  assert.equal(detectLang("mujhe kal ki tasks bata do"), "ur");
+  assert.equal(detectLang("کل کے کام بتاؤ"), "ur");
+});
