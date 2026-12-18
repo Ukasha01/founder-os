@@ -54,7 +54,7 @@ export const nextStatus = (attempts: number, delivered: boolean): "sent" | "pend
 // One rule for "this reminder matters": it is repeated until acknowledged (Done, a tap on the notification, or reading it in the app)
 // at 3, 5, 10 and 15 minutes after the first alert, and it is also emailed. Daily summaries are neither repeated nor emailed.
 export const NAG_MINUTES = [3, 5, 10, 15];
-export const naggable = (kind: string, title: string) => kind === "custom" || kind === "meeting" || kind === "follow_up" || /^Due now/i.test(title);
+export const naggable = (kind: string, title: string) => (kind === "custom" && !/^Due (in 3 days|tomorrow):/i.test(title)) || kind === "meeting" || kind === "follow_up" || /^Due now/i.test(title);
 export function nextNagAt(from: Date, nagCount: number): Date | null {
   const m = NAG_MINUTES[nagCount]; return m === undefined ? null : new Date(from.getTime() + m * 60_000);
 }

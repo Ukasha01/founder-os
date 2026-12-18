@@ -10,6 +10,7 @@ import { syncGoogle } from "@/lib/gcal-sync";
 import { pullGoogleAlerts } from "@/lib/gcal-pull";
 import { claimDelivery, claimNag } from "@/lib/claim";
 import { dailyOccurrences } from "@/lib/daily-reminders";
+import { deadlineLeads, staleLeadKeys, taskIdOfLeadKey, LEAD_PREFIX, type LeadTask } from "@/lib/deadline-leads";
 import { nightlySummary } from "@/lib/nightly";
 import { FILE_BUCKET } from "@/lib/ai/files";
 
@@ -79,6 +80,26 @@ export async function GET(req: NextRequest) {
       const { error } = await db.from("reminders").insert({ owner_id: u.owner_id, kind: "custom", title: o.title, remind_at: o.at.toISOString(), channels: pushOn ? ["in_app", "push"] : ["in_app"], dedupe_key: o.key });
       if (!error) stats.created++; else if (error.code !== "23505") stats.failed++;
     }
+  }
+
+  // 1b2) Early warnings for task deadlines (3 days, 1 day, 3 hours before). Planned ahead so Google Calendar holds the alarm;
+  // cancelled the moment the task is done, deleted or moved.
+  for (const u of users ?? []) {
+    const tz = u.timezone ?? "Asia/Karachi";
+    try {
+      const today = dateInTz(now, tz);
+      const { data: openTasks } = await db.from("tasks").select("id, title, current_deadline, due_time").eq("owner_id", u.owner_id).is("deleted_at", null)
+        .in("status", ["not_started", "in_progress", "waiting"]).not("current_deadline", "is", null).gte("current_deadline", today).limit(300);
+      const tasks = (openTasks ?? []) as LeadTask[];
+      for (const d of deadlineLeads(tasks, now, tz)) {
+        const { error } = await db.from("reminders").insert({ owner_id: u.owner_id, kind: "custom", title: d.title, remind_at: d.remind_at, channels: pushOn ? ["in_app", "push"] : ["in_app"], dedupe_key: d.dedupe_key });
+        if (!error) stats.created++; else if (error.code !== "23505") stats.failed++;
+      }
+      const { data: pend } = await db.from("reminders").select("id, dedupe_key").eq("owner_id", u.owner_id).eq("status", "pending").like("dedupe_key", `${LEAD_PREFIX}%`).limit(500);
+      const stale = new Set(staleLeadKeys((pend ?? []).map((r) => r.dedupe_key as string), tasks));
+      const ids = (pend ?? []).filter((r) => stale.has(r.dedupe_key as string)).map((r) => r.id as string);
+      if (ids.length) { await db.from("reminders").update({ status: "cancelled" }).in("id", ids); stats.lead_cancelled = (stats.lead_cancelled ?? 0) + ids.length; }
+    } catch { console.error("[deadline-leads] failed"); stats.lead_error = 1; }
   }
 
   // 1c) The 12 am summary: in the first half hour after local midnight, summarise the day that just ended. One per day (dedupe key).
@@ -161,9 +182,18 @@ export async function GET(req: NextRequest) {
   };
 
   // 2) Deliver: everything pending and due.
-  const { data: due } = await db.from("reminders").select("id, owner_id, title, body, kind, channels, attempts, task_id, meeting_id, commitment_id, event_id")
+  const { data: due } = await db.from("reminders").select("id, owner_id, title, body, kind, channels, attempts, task_id, meeting_id, commitment_id, event_id, dedupe_key")
     .eq("status", "pending").lte("remind_at", now.toISOString()).order("remind_at").limit(100);
   for (const r of due ?? []) {
+    // A deadline warning for a task that was finished (or deleted or moved) in the last minutes must not go out.
+    const leadTask = taskIdOfLeadKey((r.dedupe_key as string | null) ?? "");
+    if (leadTask) {
+      const { data: t } = await db.from("tasks").select("status, deleted_at, current_deadline").eq("id", leadTask).maybeSingle();
+      const k = ((r.dedupe_key as string).split(":"));
+      if (!t || t.deleted_at || !["not_started", "in_progress", "waiting"].includes(t.status as string) || t.current_deadline !== k[3]) {
+        await db.from("reminders").update({ status: "cancelled" }).eq("id", r.id); stats.lead_cancelled = (stats.lead_cancelled ?? 0) + 1; continue;
+      }
+    }
     if (!(await claimDelivery(db, r.id, r.attempts))) { stats.skipped_claimed = (stats.skipped_claimed ?? 0) + 1; continue; }   // an overlapping run already took this one
     const link = r.meeting_id ? `/meetings/${r.meeting_id}` : r.event_id ? "/calendar" : r.task_id ? `/tasks/${r.task_id}` : r.commitment_id ? "/commitments" : "/";
     let delivered = false, lastError: string | null = null;
